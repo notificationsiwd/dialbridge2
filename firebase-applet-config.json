@@ -3,6 +3,7 @@
   "appId": "1:532944218951:web:0c3124c9f4f2e2cd4efa62",
   "apiKey": "AIzaSyAXVu8HRF4oIl0nu_Z6T3sn-lWEjyOpMr4",
   "authDomain": "ardent-being-06t0w.firebaseapp.com",
+  "firestoreDatabaseId": "ai-studio-dialbridge-46bd6466-938e-40ad-aa1f-65bc9fc7db53",
   "storageBucket": "ardent-being-06t0w.firebasestorage.app",
   "messagingSenderId": "532944218951",
   "measurementId": "",
