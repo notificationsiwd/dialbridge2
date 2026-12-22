@@ -1,43 +1,60 @@
-name: Build Windows EXE
+// Commercial Windows Build Script (run locally on Windows or GitHub Actions)
+// Usage: npm run build:windows
+// Produces release-windows/ with minified frontend (dist/), bundled server,
+// and first-run setup launcher — ZERO TypeScript or Kotlin source code included.
 
-on:
-  workflow_dispatch:
+import { execFileSync, execSync } from 'node:child_process';
+import fs from 'node:fs';
+import path from 'node:path';
 
-env:
-  FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+const root = process.cwd();
+const outDir = path.join(root, 'release-windows');
 
-jobs:
-  build-windows:
-    runs-on: windows-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
+fs.rmSync(outDir, { recursive: true, force: true });
+fs.mkdirSync(outDir, { recursive: true });
 
-      - name: Setup Node.js 22
-        uses: actions/setup-node@v4
-        with:
-          node-version: '22'
+console.log('1/3 Building commercial frontend (APK source tab hidden)...');
+execSync('npx vite build', {
+  stdio: 'inherit',
+  env: { ...process.env, VITE_COMMERCIAL_MODE: 'true' },
+});
+fs.cpSync(path.join(root, 'dist'), path.join(outDir, 'dist'), { recursive: true });
 
-      - name: Install dependencies
-        shell: cmd
-        run: npm install --legacy-peer-deps --no-audit --no-fund
+console.log('2/3 Bundling & minifying backend server...');
+const esbuildBin = path.join(root, 'node_modules', 'esbuild', 'bin', 'esbuild');
+execFileSync(
+  process.execPath,
+  [
+    esbuildBin,
+    'server.ts',
+    '--bundle',
+    '--platform=node',
+    '--format=cjs',
+    '--minify',
+    '--outfile=release-windows/dialbridge-server.cjs',
+    '--external:pg-native',
+    '--external:vite',
+    '--external:esbuild',
+    '--external:lightningcss',
+    '--external:@vitejs/devtools/config',
+    '--define:import.meta.url=__dbImportMetaUrl',
+    '--define:process.env.NODE_ENV="production"',
+    '--define:process.env.COMMERCIAL_MODE="true"',
+    "--banner:js=const __dbImportMetaUrl = require('node:url').pathToFileURL(__filename).href;",
+  ],
+  { stdio: 'inherit' }
+);
 
-      - name: Build frontend and server bundle
-        run: npm run build:windows
+console.log('3/3 Copying first-run setup launcher & PostgreSQL schema...');
+const setupBat = path.join(root, 'scripts', 'DialBridge-FirstRun.bat');
+if (fs.existsSync(setupBat)) {
+  fs.copyFileSync(setupBat, path.join(outDir, 'Start-DialBridge.bat'));
+}
+const schemaSql = path.join(root, 'src', 'db', 'schema.sql');
+if (fs.existsSync(schemaSql)) {
+  fs.copyFileSync(schemaSql, path.join(outDir, 'dialbridge-schema.sql'));
+}
 
-      - name: Package standalone DialBridge.exe
-        run: npx --yes @yao-pkg/pkg release-windows/dialbridge-server.cjs --targets node20-win-x64 --output release-windows/DialBridge.exe
-
-      - name: Remove intermediate server bundle
-        shell: pwsh
-        run: Remove-Item -Force release-windows/dialbridge-server.cjs -ErrorAction SilentlyContinue
-
-      - name: Create DialBridge-Windows.zip
-        shell: pwsh
-        run: Compress-Archive -Path release-windows/* -DestinationPath DialBridge-Windows.zip -Force
-
-      - name: Upload Windows package
-        uses: actions/upload-artifact@v4
-        with:
-          name: DialBridge-Windows
-          path: DialBridge-Windows.zip
+console.log('\nReady! To wrap into a standalone DialBridge.exe on Windows, run:');
+console.log('  npx @yao-pkg/pkg release-windows/dialbridge-server.cjs --targets node20-win-x64 --output release-windows/DialBridge.exe');
+console.log('\nInclude dist/, DialBridge.exe, Start-DialBridge.bat, and your signed DialBridge-Agent.apk in the ZIP you upload under Admin -> Releases.');
