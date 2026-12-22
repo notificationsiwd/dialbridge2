@@ -3,7 +3,7 @@
 // Produces release-windows/ with minified frontend (dist/), bundled server,
 // and first-run setup launcher — ZERO TypeScript or Kotlin source code included.
 
-import { execSync } from 'node:child_process';
+import { execFileSync, execSync } from 'node:child_process';
 import fs from 'node:fs';
 import path from 'node:path';
 
@@ -21,9 +21,12 @@ execSync('npx vite build', {
 fs.cpSync(path.join(root, 'dist'), path.join(outDir, 'dist'), { recursive: true });
 
 console.log('2/3 Bundling & minifying backend server...');
-execSync(
+const esbuildBin = path.join(root, 'node_modules', 'esbuild', 'bin', 'esbuild');
+execFileSync(
+  process.execPath,
   [
-    'npx esbuild server.ts',
+    esbuildBin,
+    'server.ts',
     '--bundle',
     '--platform=node',
     '--format=cjs',
@@ -35,8 +38,8 @@ execSync(
     '--external:lightningcss',
     '--external:@vitejs/devtools/config',
     '--define:import.meta.url=__dbImportMetaUrl',
-    `--banner:js="const __dbImportMetaUrl = require('node:url').pathToFileURL(__filename).href;"`,
-  ].join(' '),
+    "--banner:js=const __dbImportMetaUrl = require('node:url').pathToFileURL(__filename).href;",
+  ],
   { stdio: 'inherit' }
 );
 
