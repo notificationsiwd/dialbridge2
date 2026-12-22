@@ -2726,7 +2726,7 @@ async function startServer(): Promise<void> {
     clearInterval(heartbeatInterval);
   });
 
-  if (process.env.NODE_ENV !== 'production') {
+  if (process.env.NODE_ENV !== 'production' && process.env.COMMERCIAL_MODE !== 'true') {
     const { createServer: createViteServer } = await import('vite');
     const vite = await createViteServer({
       server: { middlewareMode: true },
@@ -2734,7 +2734,12 @@ async function startServer(): Promise<void> {
     });
     app.use(vite.middlewares);
   } else {
-    const distPath = path.resolve(__dirname, 'dist');
+    const candidates = [
+      path.resolve(process.cwd(), 'dist'),
+      path.resolve(path.dirname(process.execPath), 'dist'),
+      path.resolve(__dirname, 'dist'),
+    ];
+    const distPath = candidates.find((p) => fs.existsSync(path.join(p, 'index.html'))) || candidates[0];
     if (fs.existsSync(distPath)) {
       app.use(express.static(distPath));
       app.get('*', (_req: Request, res: Response) => {

@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { LandingPageSection } from './LandingPageSection';
+import { downloadAndroidProjectZip } from '../lib/androidProject';
 
 interface PlanRow {
   code: string;
@@ -991,6 +992,21 @@ export function CommercialStoreView({ embedded = false }: CommercialStoreViewPro
     });
     await loadAdmin();
     await loadPortal();
+  };
+
+  const handleDownloadApkProject = async () => {
+    setError('');
+    setBusyAction('apk-zip');
+    try {
+      await downloadAndroidProjectZip(window.location.origin);
+      setMessage(
+        'Downloaded dialbridge-android-agent.zip. Unzip it and open in Android Studio to build your APK.'
+      );
+    } catch {
+      setError('Could not prepare the Android APK project ZIP.');
+    } finally {
+      setBusyAction('');
+    }
   };
 
   const handleDownloadSchemaSql = async () => {
@@ -1993,6 +2009,19 @@ export function CommercialStoreView({ embedded = false }: CommercialStoreViewPro
                     Back to Portal
                   </button>
                 )}
+                <button
+                  type="button"
+                  disabled={busyAction === 'apk-zip'}
+                  onClick={() => void handleDownloadApkProject()}
+                  className="inline-flex items-center gap-1.5 px-3.5 py-2 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 hover:bg-emerald-100 disabled:opacity-60 rounded-lg"
+                >
+                  <Download className="h-3.5 w-3.5" />
+                  <span>
+                    {busyAction === 'apk-zip'
+                      ? 'Preparing APK ZIP...'
+                      : 'Download Android APK Project (.zip)'}
+                  </span>
+                </button>
                 <button
                   type="button"
                   onClick={() => void handleDownloadSchemaSql()}

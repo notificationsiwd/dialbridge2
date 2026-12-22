@@ -22,7 +22,21 @@ fs.cpSync(path.join(root, 'dist'), path.join(outDir, 'dist'), { recursive: true 
 
 console.log('2/3 Bundling & minifying backend server...');
 execSync(
-  'npx esbuild server.ts --bundle --platform=node --format=cjs --minify --outfile=release-windows/dialbridge-server.cjs --external:pg-native',
+  [
+    'npx esbuild server.ts',
+    '--bundle',
+    '--platform=node',
+    '--format=cjs',
+    '--minify',
+    '--outfile=release-windows/dialbridge-server.cjs',
+    '--external:pg-native',
+    '--external:vite',
+    '--external:esbuild',
+    '--external:lightningcss',
+    '--external:@vitejs/devtools/config',
+    '--define:import.meta.url=__dbImportMetaUrl',
+    `--banner:js="const __dbImportMetaUrl = require('node:url').pathToFileURL(__filename).href;"`,
+  ].join(' '),
   { stdio: 'inherit' }
 );
 
