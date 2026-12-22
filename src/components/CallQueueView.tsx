@@ -21,6 +21,8 @@ import type {
 } from '../shared/types';
 import { DEFAULT_FISH_TTS_MODEL, DEFAULT_FISH_VOICE_ID } from '../shared/voiceCatalog';
 import { startDtmfListener, type DtmfListenerHandle } from '../lib/dtmfDetector';
+import { loadSavedAudioPrefs } from '../lib/audioDevices';
+import { AudioDevicePanel } from './AudioDevicePanel';
 import type { SharedAudioClip } from './AudioBridgeCard';
 
 interface CallQueueViewProps {
@@ -122,11 +124,8 @@ export function CallQueueView({
   const [cooldownSec, setCooldownSec] = useState(5);
   const [hangupOnAudioEnd, setHangupOnAudioEnd] = useState(false);
   const [phoneRoute, setPhoneRoute] = useState<AudioRoute>('wired');
-  const [outputs, setOutputs] = useState<MediaDeviceInfo[]>([]);
-  const [inputs, setInputs] = useState<MediaDeviceInfo[]>([]);
-  const [selectedSinkId, setSelectedSinkId] = useState('');
-  const [selectedInputId, setSelectedInputId] = useState('');
-  const [supportsSinkSelect, setSupportsSinkSelect] = useState(false);
+  const [selectedSinkId, setSelectedSinkId] = useState(() => loadSavedAudioPrefs().outputDeviceId);
+  const [selectedInputId, setSelectedInputId] = useState(() => loadSavedAudioPrefs().inputDeviceId);
 
   const [dtmfEnabled, setDtmfEnabled] = useState(true);
   const [hangupOnDtmf, setHangupOnDtmf] = useState(true);
@@ -162,27 +161,6 @@ export function CallQueueView({
     '2': label2.trim() || 'Pressed 2',
     '3': label3.trim() || 'Pressed 3',
   };
-
-  useEffect(() => {
-    const audioEl = audioRef.current;
-    if (!audioEl || typeof audioEl.setSinkId !== 'function') return;
-    setSupportsSinkSelect(true);
-    const loadOutputs = async () => {
-      try {
-        if (!navigator.mediaDevices?.enumerateDevices) return;
-        const list = await navigator.mediaDevices.enumerateDevices();
-        setOutputs(list.filter((d) => d.kind === 'audiooutput'));
-        setInputs(list.filter((d) => d.kind === 'audioinput'));
-      } catch {
-        // Ignore
-      }
-    };
-    loadOutputs();
-    navigator.mediaDevices?.addEventListener?.('devicechange', loadOutputs);
-    return () => {
-      navigator.mediaDevices?.removeEventListener?.('devicechange', loadOutputs);
-    };
-  }, []);
 
   const clearTimers = () => {
     if (ringTimerRef.current !== null) {
@@ -861,23 +839,12 @@ export function CallQueueView({
               </label>
             </div>
 
-            {supportsSinkSelect && outputs.length > 0 && (
-              <label className="block">
-                <span className="text-xs text-slate-600">Mac / PC output device</span>
-                <select
-                  value={selectedSinkId}
-                  onChange={(e) => setSelectedSinkId(e.target.value)}
-                  className="mt-1 w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg focus:outline-none focus:ring-2 focus:ring-slate-900"
-                >
-                  <option value="">System default output</option>
-                  {outputs.map((d, i) => (
-                    <option key={d.deviceId || i} value={d.deviceId}>
-                      {d.label || `Audio output ${i + 1}`}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            )}
+            <AudioDevicePanel
+              selectedInputId={selectedInputId}
+              selectedOutputId={selectedSinkId}
+              onChangeInput={setSelectedInputId}
+              onChangeOutput={setSelectedSinkId}
+            />
 
             <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">
               <input
@@ -912,21 +879,9 @@ export function CallQueueView({
 
             {dtmfEnabled && (
               <>
-                <label className="block">
-                  <span className="text-xs text-slate-600">Caller audio input (blue cable #2)</span>
-                  <select
-                    value={selectedInputId}
-                    onChange={(e) => setSelectedInputId(e.target.value)}
-                    className="mt-1 w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg"
-                  >
-                    <option value="">System default mic</option>
-                    {inputs.map((d, i) => (
-                      <option key={d.deviceId || i} value={d.deviceId}>
-                        {d.label || `Audio input ${i + 1}`}
-                      </option>
-                    ))}
-                  </select>
-                </label>
+                <p className="text-[11px] text-slate-500">
+                  Uses the <strong>Input / Microphone</strong> selected in Step 5 above (pick <strong>CABLE Output</strong>).
+                </p>
 
                 <div className="grid grid-cols-3 gap-2">
                   <label className="block">

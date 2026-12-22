@@ -4,7 +4,6 @@ import {
   PhoneOff,
   GitMerge,
   Mic,
-  Volume2,
   Sparkles,
   Upload,
   Download,
@@ -31,6 +30,8 @@ import type {
   LlmModelSlot,
 } from '../shared/types';
 import { startDtmfListener, type DtmfListenerHandle } from '../lib/dtmfDetector';
+import { loadSavedAudioPrefs } from '../lib/audioDevices';
+import { AudioDevicePanel } from './AudioDevicePanel';
 import {
   cleanSttTranscript,
   DEFAULT_FISH_STT_MODEL,
@@ -169,10 +170,8 @@ export function InboundIvrView({
   const [phoneRoute, setPhoneRoute] = useState<AudioRoute>('wired');
   const [recordCalls, setRecordCalls] = useState(true);
 
-  const [inputs, setInputs] = useState<MediaDeviceInfo[]>([]);
-  const [outputs, setOutputs] = useState<MediaDeviceInfo[]>([]);
-  const [selectedInputId, setSelectedInputId] = useState('');
-  const [selectedOutputId, setSelectedOutputId] = useState('');
+  const [selectedInputId, setSelectedInputId] = useState(() => loadSavedAudioPrefs().inputDeviceId);
+  const [selectedOutputId, setSelectedOutputId] = useState(() => loadSavedAudioPrefs().outputDeviceId);
 
   // Mode 1: Welcome audio + Keypad rules
   const [welcomeScript, setWelcomeScript] = useState(
@@ -289,25 +288,6 @@ export function InboundIvrView({
       })
       .catch(() => {});
   }, [sessionToken]);
-
-  const refreshDevices = useCallback(async () => {
-    if (!navigator.mediaDevices?.enumerateDevices) return;
-    try {
-      const list = await navigator.mediaDevices.enumerateDevices();
-      const ins = list.filter((d) => d.kind === 'audioinput');
-      const outs = list.filter((d) => d.kind === 'audiooutput');
-      setInputs(ins);
-      setOutputs(outs);
-      if (!selectedInputId && ins[0]?.deviceId) setSelectedInputId(ins[0].deviceId);
-      if (!selectedOutputId && outs[0]?.deviceId) setSelectedOutputId(outs[0].deviceId);
-    } catch {
-      // Ignore permission restrictions until user starts
-    }
-  }, [selectedInputId, selectedOutputId]);
-
-  useEffect(() => {
-    void refreshDevices();
-  }, [refreshDevices]);
 
   const clearTimers = useCallback(() => {
     if (answerTimerRef.current !== null) {
@@ -1424,42 +1404,14 @@ export function InboundIvrView({
         )}
 
         {/* Audio bridge & common call options */}
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
-          <label className="text-xs space-y-1">
-            <span className="text-slate-600 font-medium flex items-center gap-1">
-              <Mic className="h-3 w-3" /> Caller Audio Input
-            </span>
-            <select
-              value={selectedInputId}
-              onChange={(e) => setSelectedInputId(e.target.value)}
-              className="w-full px-2.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg"
-            >
-              <option value="">Default Microphone</option>
-              {inputs.map((d) => (
-                <option key={d.deviceId} value={d.deviceId}>
-                  {d.label || 'Audio Input'}
-                </option>
-              ))}
-            </select>
-          </label>
-
-          <label className="text-xs space-y-1">
-            <span className="text-slate-600 font-medium flex items-center gap-1">
-              <Volume2 className="h-3 w-3" /> Voice Output
-            </span>
-            <select
-              value={selectedOutputId}
-              onChange={(e) => setSelectedOutputId(e.target.value)}
-              className="w-full px-2.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg"
-            >
-              <option value="">Default Speaker / Cable</option>
-              {outputs.map((d) => (
-                <option key={d.deviceId} value={d.deviceId}>
-                  {d.label || 'Audio Output'}
-                </option>
-              ))}
-            </select>
-          </label>
+        <div className="space-y-3 pt-1">
+          <AudioDevicePanel
+            selectedInputId={selectedInputId}
+            selectedOutputId={selectedOutputId}
+            onChangeInput={setSelectedInputId}
+            onChangeOutput={setSelectedOutputId}
+          />
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
 
           <label className="text-xs space-y-1">
             <span className="text-slate-600 font-medium">Answer Delay / Phone Route</span>
@@ -1497,6 +1449,7 @@ export function InboundIvrView({
               />
               <span className="text-slate-800 font-medium">Record audio (max 6 MB)</span>
             </label>
+          </div>
           </div>
         </div>
         {(armed || localTestActive) && (

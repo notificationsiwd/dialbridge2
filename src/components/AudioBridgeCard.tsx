@@ -8,6 +8,8 @@ import {
   Volume2,
 } from 'lucide-react';
 import type { ActiveCall, AudioRoute, CommandPayload } from '../shared/types';
+import { loadSavedAudioPrefs } from '../lib/audioDevices';
+import { AudioDevicePanel } from './AudioDevicePanel';
 
 export interface SharedAudioClip {
   name: string;
@@ -50,9 +52,8 @@ export function AudioBridgeCard({
   const [phoneRoute, setPhoneRoute] = useState<AudioRoute>('wired');
   const [phase, setPhase] = useState<PlaybackPhase>('idle');
   const [statusMessage, setStatusMessage] = useState('');
-  const [outputs, setOutputs] = useState<MediaDeviceInfo[]>([]);
-  const [selectedSinkId, setSelectedSinkId] = useState('');
-  const [supportsSinkSelect, setSupportsSinkSelect] = useState(false);
+  const [selectedSinkId, setSelectedSinkId] = useState(() => loadSavedAudioPrefs().outputDeviceId);
+  const [selectedInputId, setSelectedInputId] = useState(() => loadSavedAudioPrefs().inputDeviceId);
   const [audioUnlocked, setAudioUnlocked] = useState(false);
   const [lastOutcome, setLastOutcome] = useState('');
 
@@ -68,27 +69,6 @@ export function AudioBridgeCard({
 
   phaseRef.current = phase;
   activeCallRef.current = activeCall;
-
-  useEffect(() => {
-    const audioEl = audioRef.current;
-    if (!audioEl || typeof audioEl.setSinkId !== 'function') return;
-    setSupportsSinkSelect(true);
-
-    const loadOutputs = async () => {
-      try {
-        if (!navigator.mediaDevices?.enumerateDevices) return;
-        const list = await navigator.mediaDevices.enumerateDevices();
-        setOutputs(list.filter((d) => d.kind === 'audiooutput'));
-      } catch {
-        // Ignore permission errors quietly
-      }
-    };
-    loadOutputs();
-    navigator.mediaDevices?.addEventListener?.('devicechange', loadOutputs);
-    return () => {
-      navigator.mediaDevices?.removeEventListener?.('devicechange', loadOutputs);
-    };
-  }, []);
 
   const clearTimers = () => {
     if (delayTimerRef.current !== null) {
@@ -443,23 +423,12 @@ export function AudioBridgeCard({
         </label>
       </div>
 
-      {supportsSinkSelect && outputs.length > 0 && (
-        <label className="block">
-          <span className="text-xs text-slate-600">PC / Mac output device</span>
-          <select
-            value={selectedSinkId}
-            onChange={(e) => setSelectedSinkId(e.target.value)}
-            className="mt-1 w-full px-2.5 py-1.5 text-xs bg-slate-50 border border-slate-200 rounded-lg text-slate-900 focus:outline-none focus:ring-2 focus:ring-slate-900"
-          >
-            <option value="">System default output</option>
-            {outputs.map((device, index) => (
-              <option key={device.deviceId || index} value={device.deviceId}>
-                {device.label || `Audio output ${index + 1}`}
-              </option>
-            ))}
-          </select>
-        </label>
-      )}
+      <AudioDevicePanel
+        selectedInputId={selectedInputId}
+        selectedOutputId={selectedSinkId}
+        onChangeInput={setSelectedInputId}
+        onChangeOutput={setSelectedSinkId}
+      />
 
       <div className="flex flex-wrap items-center gap-x-5 gap-y-2 pt-1">
         <label className="flex items-center gap-2 text-xs text-slate-700 cursor-pointer">

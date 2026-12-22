@@ -12,6 +12,8 @@ import {
   ChevronDown,
   ChevronUp,
 } from 'lucide-react';
+import { loadSavedAudioPrefs } from '../lib/audioDevices';
+import { AudioDevicePanel } from './AudioDevicePanel';
 import type {
   ActiveCall,
   AiCallJobPayload,
@@ -94,10 +96,8 @@ export function AiVoiceAgentView({
   const [llmChain, setLlmChain] = useState<LlmModelSlot[]>(RECOMMENDED_LLM_CHAIN);
   const [enableThinking, setEnableThinking] = useState(false);
 
-  const [inputs, setInputs] = useState<MediaDeviceInfo[]>([]);
-  const [outputs, setOutputs] = useState<MediaDeviceInfo[]>([]);
-  const [selectedInputId, setSelectedInputId] = useState('');
-  const [selectedOutputId, setSelectedOutputId] = useState('');
+  const [selectedInputId, setSelectedInputId] = useState(() => loadSavedAudioPrefs().inputDeviceId);
+  const [selectedOutputId, setSelectedOutputId] = useState(() => loadSavedAudioPrefs().outputDeviceId);
 
   const [sessionActive, setSessionActive] = useState(false);
   const [sessionMode, setSessionMode] = useState<'phone' | 'local'>('phone');
@@ -175,15 +175,6 @@ export function AiVoiceAgentView({
         const data = (await res.json()) as { providers: AiProviderStatus };
         setProviderStatus(data.providers);
       }
-    } catch {
-      // Quietly ignore
-    }
-
-    try {
-      if (!navigator.mediaDevices?.enumerateDevices) return;
-      const list = await navigator.mediaDevices.enumerateDevices();
-      setInputs(list.filter((d) => d.kind === 'audioinput'));
-      setOutputs(list.filter((d) => d.kind === 'audiooutput'));
     } catch {
       // Quietly ignore
     }
@@ -892,38 +883,12 @@ export function AiVoiceAgentView({
               </label>
             </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-              <label className="block">
-                <span className="text-xs text-slate-600">Caller audio input (blue cable #2)</span>
-                <select
-                  value={selectedInputId}
-                  onChange={(e) => setSelectedInputId(e.target.value)}
-                  className="mt-1 w-full px-2.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg"
-                >
-                  <option value="">System default mic</option>
-                  {inputs.map((d, i) => (
-                    <option key={d.deviceId || i} value={d.deviceId}>
-                      {d.label || `Audio input ${i + 1}`}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label className="block">
-                <span className="text-xs text-slate-600">AI voice output (green cable #1)</span>
-                <select
-                  value={selectedOutputId}
-                  onChange={(e) => setSelectedOutputId(e.target.value)}
-                  className="mt-1 w-full px-2.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg"
-                >
-                  <option value="">System default output</option>
-                  {outputs.map((d, i) => (
-                    <option key={d.deviceId || i} value={d.deviceId}>
-                      {d.label || `Audio output ${i + 1}`}
-                    </option>
-                  ))}
-                </select>
-              </label>
-            </div>
+            <AudioDevicePanel
+              selectedInputId={selectedInputId}
+              selectedOutputId={selectedOutputId}
+              onChangeInput={setSelectedInputId}
+              onChangeOutput={setSelectedOutputId}
+            />
 
             <div className="flex flex-wrap gap-2 pt-1">
               {!sessionActive ? (

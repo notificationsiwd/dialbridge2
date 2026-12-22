@@ -1,3 +1,4 @@
+import { execFile } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
 import path from 'node:path';
@@ -1900,4 +1901,57 @@ export function registerLicensingRoutes(app: express.Express): void {
       }
     }
   );
+
+  // Read-only Windows Sound endpoint lookup so local DialBridge.exe can list CABLE Input/Output before mic permission
+  app.get('/api/audio/system-devices', (_req: Request, res: Response) => {
+    const platform = process.platform;
+    if (platform !== 'win32') {
+      res.json({ isWindows: false, platform, inputs: [], outputs: [], endpoints: [] });
+      return;
+    }
+
+    const psScript = [
+      '$ErrorActionPreference = "Stop"',
+      '$devices = Get-PnpDevice -Class AudioEndpoint -Status OK | Select-Object FriendlyName, InstanceId',
+      '$devices | ConvertTo-Json -Compress',
+    ].join('; ');
+
+    execFile(
+      'powershell.exe',
+      ['-NoProfile', '-NonInteractive', '-Command', psScript],
+      { timeout: 4000, maxBuffer: 512 * 1024, windowsHide: true },
+      (err, stdout) => {
+        if (err || !stdout.trim()) {
+          res.json({ isWindows: true, platform, inputs: [], outputs: [], endpoints: [] });
+          return;
+        }
+        try {
+          const parsed = JSON.parse(stdout.trim()) as
+            | { FriendlyName?: string; InstanceId?: string }
+            | Array<{ FriendlyName?: string; InstanceId?: string }>;
+          const rows = Array.isArray(parsed) ? parsed : [parsed];
+          const inputs: string[] = [];
+          const outputs: string[] = [];
+          const endpoints: string[] = [];
+
+          for (const row of rows) {
+            const name = typeof row?.FriendlyName === 'string' ? row.FriendlyName.trim() : '';
+            const id = typeof row?.InstanceId === 'string' ? row.InstanceId.toLowerCase() : '';
+            if (!name) continue;
+            if (!endpoints.includes(name)) endpoints.push(name);
+            // Windows MMDEVAPI convention: {0.0.1.00000000} = capture (input), {0.0.0.00000000} = render (output)
+            if (id.includes('{0.0.1.00000000}')) {
+              if (!inputs.includes(name)) inputs.push(name);
+            } else if (id.includes('{0.0.0.00000000}')) {
+              if (!outputs.includes(name)) outputs.push(name);
+            }
+          }
+
+          res.json({ isWindows: true, platform, inputs, outputs, endpoints });
+        } catch {
+          res.json({ isWindows: true, platform, inputs: [], outputs: [], endpoints: [] });
+        }
+      }
+    );
+  });
 }

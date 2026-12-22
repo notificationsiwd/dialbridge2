@@ -35,12 +35,28 @@ if not exist "%CONFIG_FILE%" (
   echo Saved securely to %CONFIG_FILE%
 )
 
+echo.
 echo Starting DialBridge on http://localhost:3000 ...
+echo TIP: Click "Allow" when Chrome/Edge asks for Microphone access
+echo      so VB-Cable (CABLE Output + CABLE Input) is detected automatically.
+echo.
 for /f "usebackq tokens=1,* delims==" %%A in ("%CONFIG_FILE%") do (
   set "%%A=%%B"
 )
 
-start "" "http://localhost:3000"
+set "APP_URL=http://localhost:3000"
+if exist "%ProgramFiles%\Google\Chrome\Application\chrome.exe" (
+  start "" "%ProgramFiles%\Google\Chrome\Application\chrome.exe" "%APP_URL%"
+) else if exist "%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe" (
+  start "" "%ProgramFiles(x86)%\Google\Chrome\Application\chrome.exe" "%APP_URL%"
+) else if exist "%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe" (
+  start "" "%ProgramFiles(x86)%\Microsoft\Edge\Application\msedge.exe" "%APP_URL%"
+) else if exist "%ProgramFiles%\Microsoft\Edge\Application\msedge.exe" (
+  start "" "%ProgramFiles%\Microsoft\Edge\Application\msedge.exe" "%APP_URL%"
+) else (
+  start "" "%APP_URL%"
+)
+
 if exist "DialBridge.exe" (
   "DialBridge.exe"
 ) else (

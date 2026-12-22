@@ -1,8 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import {
-  ArrowRight,
   Check,
-  ChevronDown,
   Copy,
   Database,
   Download,
@@ -12,14 +10,10 @@ import {
   Menu,
   RefreshCw,
   RotateCcw,
-  ShieldCheck,
   Trash2,
   X,
 } from 'lucide-react';
-import deskSetupImg from '../assets/images/dialbridge_desk_setup_1797759394096.jpg';
-import dtmfFlowImg from '../assets/images/guide_bulk_dtmf_flow_1797872309766.jpg';
-import bluetoothFlowImg from '../assets/images/guide_windows_bluetooth_flow_1797872308944.jpg';
-import aiFlowImg from '../assets/images/guide_bulk_ai_flow_1797872309740.jpg';
+import { LandingPageSection } from './LandingPageSection';
 
 interface PlanRow {
   code: string;
@@ -173,41 +167,6 @@ declare global {
   }
 }
 
-const FAQ_ITEMS: Array<{ q: string; a: string }> = [
-  {
-    q: 'Does DialBridge ever receive my SMS, bank OTPs, or call recordings?',
-    a: 'No. Every call, voice OTP, SMS message, transcript, and recording stays locally on your own Windows PC and paired Android phone. Our license server only checks your license key status and update window.',
-  },
-  {
-    q: 'How does the 24-hour free trial work?',
-    a: 'Register with your name, email, and phone number to claim a 24-hour Single-User trial key. Expiry is enforced against server UTC time, so changing the Windows PC clock cannot extend the trial. It locks automatically after 24 hours.',
-  },
-  {
-    q: 'What is included in the ₹4,999 Single-User vs. ₹14,999 Reseller pack?',
-    a: 'The Single-User license gives you 1 perpetual license key for 1 Windows PC plus 1 year of software updates and support. The Reseller 25-Key Pack gives you 25 individual perpetual license keys plus the compiled software only, along with 1 year of updates and support.',
-  },
-  {
-    q: 'What happens after the 1-year updates and support period ends?',
-    a: 'Your paid license keys are perpetual and remain activated on their paired PCs. To download newer software releases and continue receiving support after year one, simply renew updates for 1 more year directly from your Customer Portal.',
-  },
-  {
-    q: 'Do I need to edit any .env files on Windows?',
-    a: 'No. On first launch, the compiled Windows bundle walks you through entering your license key, your OpenRouter API key, and your local login credentials, saving them safely in your Windows app data folder.',
-  },
-  {
-    q: 'Which AI voice services are supported?',
-    a: 'Live AI calls use a single OpenRouter API key for Fish Audio speech-to-text, Fish Audio text-to-speech, and automatic language model failover. No separate provider accounts are required.',
-  },
-  {
-    q: 'Can I move my license key to a new Windows PC?',
-    a: 'Yes. Open your Customer Portal, find the key under My Licenses, and click Reset PC (available once every 30 days). You can then activate the same key on your new Windows computer.',
-  },
-  {
-    q: 'How quickly do my keys and downloads unlock after payment?',
-    a: 'Instantly. Once Razorpay confirms your UPI, card, or netbanking payment, your license keys and 15-minute signed download links appear automatically inside your Customer Portal.',
-  },
-];
-
 function formatInr(paise: number): string {
   return `₹${Math.round(paise / 100).toLocaleString('en-IN')}`;
 }
@@ -283,7 +242,6 @@ export function CommercialStoreView({ embedded = false }: CommercialStoreViewPro
     'licenses'
   );
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
-  const [openFaq, setOpenFaq] = useState<number | null>(0);
 
   // Store & portal data
   const [plans, setPlans] = useState<PlanRow[]>([]);
@@ -298,7 +256,6 @@ export function CommercialStoreView({ embedded = false }: CommercialStoreViewPro
   const [copiedKey, setCopiedKey] = useState('');
   const [nowTick, setNowTick] = useState(() => Date.now());
   const [serverOffsetMs, setServerOffsetMs] = useState(0);
-  const [failedImages, setFailedImages] = useState<Record<string, boolean>>({});
 
   // Admin release form
   const [relEdition, setRelEdition] = useState<'windows_bundle' | 'apk'>('windows_bundle');
@@ -963,81 +920,80 @@ export function CommercialStoreView({ embedded = false }: CommercialStoreViewPro
   );
   const isOwner = currentUser?.role === 'owner';
 
-  const markImgFailed = (key: string) =>
-    setFailedImages((prev) => ({ ...prev, [key]: true }));
-
   return (
-    <div className={embedded ? 'space-y-6' : 'min-h-screen bg-slate-50 text-slate-900'}>
+    <div className={embedded ? 'space-y-6' : 'min-h-screen bg-white text-slate-900'}>
       {/* Strict 3-Zone Top Navigation Bar (NO Web App link!) */}
       {!embedded && (
-        <header className="sticky top-0 z-40 h-16 bg-white/95 backdrop-blur-sm border-b border-slate-200 px-4 sm:px-8 flex items-center justify-between gap-8">
-          {/* Zone 1: Single-element brand wordmark */}
-          <a
-            href="#top"
-            onClick={(e) => {
-              e.preventDefault();
-              setActiveSection('store');
-              setMobileMenuOpen(false);
-              window.scrollTo({ top: 0, behavior: 'smooth' });
-            }}
-            className="text-lg font-bold tracking-tight text-slate-900 whitespace-nowrap shrink-0"
-          >
-            DialBridge
-          </a>
-
-          {/* Zone 2: 4 concise single-line text nav links */}
-          <nav className="hidden md:flex items-center gap-7 text-sm font-medium text-slate-600">
-            <button
-              type="button"
-              onClick={() => navigateToAnchor('features')}
-              className="hover:text-slate-900 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
-            >
-              Features
-            </button>
-            <button
-              type="button"
-              onClick={() => navigateToAnchor('how-it-works')}
-              className="hover:text-slate-900 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
-            >
-              How It Works
-            </button>
-            <button
-              type="button"
-              onClick={() => navigateToAnchor('pricing')}
-              className="hover:text-slate-900 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
-            >
-              Pricing
-            </button>
-            <button
-              type="button"
-              onClick={() => navigateToAnchor('faq')}
-              className="hover:text-slate-900 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
-            >
-              FAQ
-            </button>
-          </nav>
-
-          {/* Zone 3: 1 primary action */}
-          <div className="flex items-center gap-3 shrink-0">
-            <button
-              type="button"
-              onClick={() => {
-                setActiveSection('portal');
+        <header className="sticky top-0 z-40 h-[72px] bg-white/90 backdrop-blur-md border-b border-slate-200/80 px-4 sm:px-8 flex items-center justify-between gap-8">
+          <div className="max-w-6xl w-full mx-auto flex items-center justify-between gap-8">
+            {/* Zone 1: Single-element brand wordmark */}
+            <a
+              href="#top"
+              onClick={(e) => {
+                e.preventDefault();
+                setActiveSection('store');
                 setMobileMenuOpen(false);
                 window.scrollTo({ top: 0, behavior: 'smooth' });
               }}
-              className="px-4 py-2 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              className="text-lg font-bold tracking-[-0.02em] text-slate-950 whitespace-nowrap shrink-0"
             >
-              {currentUser ? 'My Portal' : 'Customer Portal'}
-            </button>
-            <button
-              type="button"
-              aria-label="Toggle navigation menu"
-              onClick={() => setMobileMenuOpen((v) => !v)}
-              className="md:hidden p-2 text-slate-700 hover:bg-slate-100 rounded-lg"
-            >
-              {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
-            </button>
+              DialBridge
+            </a>
+
+            {/* Zone 2: 4 concise single-line text nav links */}
+            <nav className="hidden md:flex items-center gap-8 text-sm font-medium text-slate-600">
+              <button
+                type="button"
+                onClick={() => navigateToAnchor('features')}
+                className="hover:text-slate-950 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+              >
+                Features
+              </button>
+              <button
+                type="button"
+                onClick={() => navigateToAnchor('how-it-works')}
+                className="hover:text-slate-950 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+              >
+                How It Works
+              </button>
+              <button
+                type="button"
+                onClick={() => navigateToAnchor('pricing')}
+                className="hover:text-slate-950 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+              >
+                Pricing
+              </button>
+              <button
+                type="button"
+                onClick={() => navigateToAnchor('faq')}
+                className="hover:text-slate-950 hover:underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
+              >
+                FAQ
+              </button>
+            </nav>
+
+            {/* Zone 3: 1 primary action */}
+            <div className="flex items-center gap-3 shrink-0">
+              <button
+                type="button"
+                onClick={() => {
+                  setActiveSection('portal');
+                  setMobileMenuOpen(false);
+                  window.scrollTo({ top: 0, behavior: 'smooth' });
+                }}
+                className="px-4 py-2.5 text-xs font-semibold text-white bg-slate-950 hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
+              >
+                {currentUser ? 'My Portal' : 'Customer Portal'}
+              </button>
+              <button
+                type="button"
+                aria-label="Toggle navigation menu"
+                onClick={() => setMobileMenuOpen((v) => !v)}
+                className="md:hidden p-2 text-slate-700 hover:bg-slate-100 rounded-lg"
+              >
+                {mobileMenuOpen ? <X className="h-5 w-5" /> : <Menu className="h-5 w-5" />}
+              </button>
+            </div>
           </div>
         </header>
       )}
@@ -1076,15 +1032,41 @@ export function CommercialStoreView({ embedded = false }: CommercialStoreViewPro
         </div>
       )}
 
-      <div
-        className={
-          embedded
-            ? 'space-y-6'
-            : 'max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12 space-y-10'
-        }
-      >
-        {/* Embedded mode toolbar */}
-        {embedded && (
+      {/* Feedback Banners (full-width centered container so they work on both landing and portal) */}
+      {(error || message) && (
+        <div className={embedded ? 'space-y-2' : 'max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 pt-6 space-y-2'}>
+          {error && (
+            <div
+              role="alert"
+              className="px-4 py-3 text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-lg flex items-center justify-between gap-3"
+            >
+              <span>{error}</span>
+              <button
+                type="button"
+                onClick={() => setError('')}
+                className="underline shrink-0 whitespace-nowrap"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+          {message && (
+            <div className="px-4 py-3 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg flex items-center justify-between gap-3">
+              <span>{message}</span>
+              <button
+                type="button"
+                onClick={() => setMessage('')}
+                className="underline shrink-0 whitespace-nowrap"
+              >
+                Dismiss
+              </button>
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Embedded mode toolbar */}
+      {embedded && (
           <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-1 p-1 bg-slate-100 rounded-lg">
               <button
@@ -1140,535 +1122,35 @@ export function CommercialStoreView({ embedded = false }: CommercialStoreViewPro
           </div>
         )}
 
-        {/* Feedback Banners */}
-        {error && (
-          <div
-            role="alert"
-            className="px-4 py-3 text-xs font-medium text-red-700 bg-red-50 border border-red-200 rounded-lg flex items-center justify-between gap-3"
-          >
-            <span>{error}</span>
-            <button
-              type="button"
-              onClick={() => setError('')}
-              className="underline shrink-0 whitespace-nowrap"
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
-        {message && (
-          <div className="px-4 py-3 text-xs font-medium text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg flex items-center justify-between gap-3">
-            <span>{message}</span>
-            <button
-              type="button"
-              onClick={() => setMessage('')}
-              className="underline shrink-0 whitespace-nowrap"
-            >
-              Dismiss
-            </button>
-          </div>
-        )}
+      {/* PUBLIC LANDING PAGE (Full-bleed architectural layout) */}
+      {activeSection === 'store' && (
+        <LandingPageSection
+          embedded={embedded}
+          isSignedIn={Boolean(currentUser)}
+          busyAction={busyAction}
+          razorpayConfigured={razorpayConfigured}
+          publicReleasesCount={publicReleases.length}
+          singlePlan={singlePlan}
+          resellerPlan={resellerPlan}
+          renewalSinglePlan={renewalSinglePlan}
+          renewalResellerPlan={renewalResellerPlan}
+          onClaimTrial={handleClaimTrial}
+          onBuyPlan={(planCode) => handleCheckout({ planCode })}
+          onOpenPortal={(mode = 'login') => openPortalAuth(mode)}
+          onNavigateAnchor={navigateToAnchor}
+        />
+      )}
 
-        {/* ================================================================= */}
-        {/* PUBLIC LANDING PAGE (Hero, Features, How It Works, Pricing, FAQ) */}
-        {/* ================================================================= */}
-        {activeSection === 'store' && (
-          <div id="top" className="space-y-16 sm:space-y-20">
-            {/* Hero Section */}
-            <section className="space-y-6">
-              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden grid grid-cols-1 lg:grid-cols-12 items-stretch">
-                <div className="lg:col-span-6 p-8 sm:p-12 flex flex-col justify-center">
-                  <p className="text-xs font-medium text-emerald-700">
-                    Self-hosted Windows software · Android SIM control
-                  </p>
-                  <h1 className="mt-4 text-[clamp(2.1rem,3.6vw,3.4rem)] font-bold tracking-tight text-slate-900 leading-[1.08] [text-wrap:balance]">
-                    Voice Calls, Keypad IVR &amp; AI Agents on Your Own SIM.
-                  </h1>
-                  <p className="mt-5 text-sm sm:text-base text-slate-600 leading-relaxed max-w-xl">
-                    Run bulk outbound campaigns, automated inbound IVR, live AI calls, and SIM SMS directly from your Windows PC. Every call, voice OTP, message, and recording stays strictly on your own computer.
-                  </p>
-                  <div className="mt-8 flex flex-wrap items-center gap-4">
-                    <button
-                      type="button"
-                      disabled={busyAction === 'trial'}
-                      onClick={handleClaimTrial}
-                      className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg transition-colors whitespace-nowrap shrink-0"
-                    >
-                      <span>
-                        {busyAction === 'trial' ? 'Starting trial...' : 'Start 24-Hour Free Trial'}
-                      </span>
-                      <ArrowRight className="h-4 w-4" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => openPortalAuth('login')}
-                      className="text-sm font-medium text-slate-700 hover:text-slate-900 underline underline-offset-4 transition-colors whitespace-nowrap shrink-0"
-                    >
-                      {currentUser ? 'Open Customer Portal' : 'Register / Log In'}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="lg:col-span-6 bg-slate-100 min-h-[280px] relative">
-                  {!failedImages.hero ? (
-                    <img
-                      src={deskSetupImg}
-                      alt="Android smartphone connected beside a laptop running DialBridge on a minimalist desk"
-                      referrerPolicy="no-referrer"
-                      onError={() => markImgFailed('hero')}
-                      className="w-full h-full object-cover lg:absolute lg:inset-0"
-                    />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center p-10 text-sm text-slate-500 bg-slate-100">
-                      DialBridge Windows + Android SIM Bridge
-                    </div>
-                  )}
-                </div>
-              </div>
-
-              {/* Full-width 4-column summary strip */}
-              <div className="bg-white border border-slate-200 rounded-xl grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-slate-200">
-                <div className="p-5 sm:p-6">
-                  <p className="text-2xl font-bold text-slate-900 font-mono tabular-nums">24 Hours</p>
-                  <p className="mt-1 text-xs text-slate-600">Free Single-User trial</p>
-                </div>
-                <div className="p-5 sm:p-6">
-                  <p className="text-2xl font-bold text-slate-900 font-mono tabular-nums">
-                    {formatInr(singlePlan?.priceInrPaise ?? 499900)}
-                  </p>
-                  <p className="mt-1 text-xs text-slate-600">Single-User one-time license</p>
-                </div>
-                <div className="p-5 sm:p-6">
-                  <p className="text-2xl font-bold text-slate-900 font-mono tabular-nums">
-                    {formatInr(resellerPlan?.priceInrPaise ?? 1499900)}
-                  </p>
-                  <p className="mt-1 text-xs text-slate-600">Reseller 25-key pack</p>
-                </div>
-                <div className="p-5 sm:p-6">
-                  <p className="text-2xl font-bold text-emerald-700 font-mono tabular-nums">100%</p>
-                  <p className="mt-1 text-xs text-slate-600">Local calls, SMS &amp; OTP privacy</p>
-                </div>
-              </div>
-            </section>
-
-            {/* Asymmetric Bento Features Section */}
-            <section id="features" className="scroll-mt-24 space-y-6">
-              <div className="max-w-2xl">
-                <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900 [text-wrap:balance]">
-                  Built to run real phone operations without cloud telephony bills
-                </h2>
-                <p className="mt-2 text-sm text-slate-600 leading-relaxed">
-                  Replace expensive VoIP trunks and per-minute dialers with your existing Android SIM card and local audio routing.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-stretch">
-                {/* Marquee 2-col card: Bulk Voice & Keypad IVR */}
-                <article className="lg:col-span-2 bg-white border border-slate-200 rounded-xl overflow-hidden flex flex-col">
-                  <div className="p-6 sm:p-7">
-                    <h3 className="text-lg font-bold text-slate-900">
-                      01. Bulk Voice Broadcast &amp; Keypad IVR (Press 1 / 2 / 3)
-                    </h3>
-                    <p className="mt-2 text-sm text-slate-600 leading-relaxed max-w-2xl">
-                      Upload a contact list, play your recorded announcement over the live call audio bridge, capture caller keypad responses automatically, and export structured results to CSV.
-                    </p>
-                  </div>
-                  <div className="mt-auto bg-slate-100 border-t border-slate-200 aspect-[16/9] max-h-[260px] w-full overflow-hidden">
-                    {!failedImages.dtmf ? (
-                      <img
-                        src={dtmfFlowImg}
-                        alt="Diagram showing bulk call queue playing audio and logging Press 1, 2, 3 keypad responses"
-                        referrerPolicy="no-referrer"
-                        onError={() => markImgFailed('dtmf')}
-                        className="w-full h-full object-cover"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center text-xs text-slate-500">
-                        Bulk DTMF Keypad IVR Flow
-                      </div>
-                    )}
-                  </div>
-                </article>
-
-                {/* 1-col card: Live AI Voice Agent */}
-                <article className="bg-slate-900 text-white border border-slate-900 rounded-xl p-6 sm:p-7 flex flex-col justify-between">
-                  <div>
-                    <h3 className="text-lg font-bold">
-                      02. Live AI Voice Agent via OpenRouter
-                    </h3>
-                    <p className="mt-3 text-sm text-slate-300 leading-relaxed">
-                      Conduct natural 1-to-1 voice conversations with Fish Audio speech-to-text, Fish Audio voices, and automatic LLM failover — powered by a single OpenRouter API key.
-                    </p>
-                  </div>
-                  <div className="mt-8 pt-6 border-t border-slate-800 space-y-2 text-xs text-slate-300">
-                    <p>Single OpenRouter API key setup</p>
-                    <p>Automatic backup LLM switching</p>
-                    <p>Full call transcripts stored locally</p>
-                  </div>
-                </article>
-
-                {/* 1-col card: Inbound IVR & Recordings */}
-                <article className="bg-white border border-slate-200 rounded-xl p-6 sm:p-7 flex flex-col justify-between">
-                  <div>
-                    <h3 className="text-lg font-bold text-slate-900">
-                      03. Inbound IVR, 3-Way Merge &amp; Recordings
-                    </h3>
-                    <p className="mt-3 text-sm text-slate-600 leading-relaxed">
-                      Auto-answer incoming SIM calls with a welcome prompt, route callers by keypad choice, bridge 3-way calls with an agent, or hand off to your AI receptionist with call recordings.
-                    </p>
-                  </div>
-                  <p className="mt-6 text-xs text-slate-500">
-                    Auto-answer · Keypad routing · Local WAV/WebM playback
-                  </p>
-                </article>
-
-                {/* 2-col card: Wireless Windows & Wired Mac mini */}
-                <article className="lg:col-span-2 bg-white border border-slate-200 rounded-xl overflow-hidden grid grid-cols-1 md:grid-cols-12 items-stretch">
-                  <div className="md:col-span-6 p-6 sm:p-7 flex flex-col justify-center">
-                    <h3 className="text-lg font-bold text-slate-900">
-                      04. Wireless Windows &amp; Wired Mac mini Setup
-                    </h3>
-                    <p className="mt-2 text-sm text-slate-600 leading-relaxed">
-                      Pair your Android phone over Windows Phone Link Bluetooth with VB-Cable for clean wireless audio — or plug in a Mac mini with a wired audio bridge. Step-by-step diagrams included.
-                    </p>
-                    <p className="mt-4 text-xs text-slate-500">
-                      Windows 10/11 · Android 10–15 · Mac mini compatible
-                    </p>
-                  </div>
-                  <div className="md:col-span-6 bg-slate-100 border-t md:border-t-0 md:border-l border-slate-200 min-h-[200px] relative">
-                    {!failedImages.bt ? (
-                      <img
-                        src={bluetoothFlowImg}
-                        alt="Windows Bluetooth Phone Link and VB-Cable wireless audio connection diagram"
-                        referrerPolicy="no-referrer"
-                        onError={() => markImgFailed('bt')}
-                        className="w-full h-full object-cover md:absolute md:inset-0"
-                      />
-                    ) : (
-                      <div className="w-full h-full flex items-center justify-center text-xs text-slate-500">
-                        Windows Bluetooth + VB-Cable Diagram
-                      </div>
-                    )}
-                  </div>
-                </article>
-              </div>
-
-              {/* Quiet bottom capabilities row */}
-              <div className="bg-white border border-slate-200 rounded-xl grid grid-cols-1 md:grid-cols-2 divide-y md:divide-y-0 md:divide-x divide-slate-200">
-                <div className="p-6 sm:p-7">
-                  <h3 className="text-base font-bold text-slate-900">
-                    05. Single &amp; Bulk SIM SMS with Webhooks
-                  </h3>
-                  <p className="mt-2 text-sm text-slate-600 leading-relaxed">
-                    Send individual or paced bulk SMS directly through your phone SIM card, view replies inside your desktop inbox, and connect external CRMs using the built-in HTTP API.
-                  </p>
-                </div>
-                <div className="p-6 sm:p-7">
-                  <h3 className="text-base font-bold text-slate-900">
-                    06. First-Run Wizard &amp; Self-Hosted Privacy
-                  </h3>
-                  <p className="mt-2 text-sm text-slate-600 leading-relaxed">
-                    No source code exposure or manual config editing. Buyers enter their license key, OpenRouter key, and local password once on first startup. Data stays strictly on their PC.
-                  </p>
-                </div>
-              </div>
-            </section>
-
-            {/* How It Works Section */}
-            <section id="how-it-works" className="scroll-mt-24 space-y-6">
-              <div className="max-w-2xl">
-                <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
-                  How it works
-                </h2>
-                <p className="mt-2 text-sm text-slate-600">
-                  Automated delivery from signup to your first SIM-powered campaign in four steps.
-                </p>
-              </div>
-
-              <div className="bg-white border border-slate-200 rounded-xl overflow-hidden grid grid-cols-1 lg:grid-cols-12 items-stretch">
-                <div className="lg:col-span-7 divide-y divide-slate-200">
-                  <div className="p-6 sm:p-7 flex gap-5">
-                    <span className="font-mono text-sm font-semibold text-emerald-700 shrink-0 tabular-nums">
-                      01
-                    </span>
-                    <div>
-                      <h3 className="text-sm font-bold text-slate-900">
-                        Create your customer account
-                      </h3>
-                      <p className="mt-1 text-xs sm:text-sm text-slate-600 leading-relaxed">
-                        Register with your full name, email address, and phone number. Your personal Customer Portal tracks all keys, orders, and renewals.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="p-6 sm:p-7 flex gap-5">
-                    <span className="font-mono text-sm font-semibold text-emerald-700 shrink-0 tabular-nums">
-                      02
-                    </span>
-                    <div>
-                      <h3 className="text-sm font-bold text-slate-900">
-                        Start a 24-hour trial or purchase a license
-                      </h3>
-                      <p className="mt-1 text-xs sm:text-sm text-slate-600 leading-relaxed">
-                        Test free for 24 hours on one PC, or unlock a Single-User key or Reseller 25-key pack instantly through Razorpay (UPI, cards, netbanking).
-                      </p>
-                    </div>
-                  </div>
-                  <div className="p-6 sm:p-7 flex gap-5">
-                    <span className="font-mono text-sm font-semibold text-emerald-700 shrink-0 tabular-nums">
-                      03
-                    </span>
-                    <div>
-                      <h3 className="text-sm font-bold text-slate-900">
-                        Download the compiled Windows package &amp; APK
-                      </h3>
-                      <p className="mt-1 text-xs sm:text-sm text-slate-600 leading-relaxed">
-                        Fresh 15-minute signed download links appear automatically inside your portal while your trial or annual update window is active.
-                      </p>
-                    </div>
-                  </div>
-                  <div className="p-6 sm:p-7 flex gap-5">
-                    <span className="font-mono text-sm font-semibold text-emerald-700 shrink-0 tabular-nums">
-                      04
-                    </span>
-                    <div>
-                      <h3 className="text-sm font-bold text-slate-900">
-                        Complete first-run setup &amp; start calling
-                      </h3>
-                      <p className="mt-1 text-xs sm:text-sm text-slate-600 leading-relaxed">
-                        Run the Windows launcher, paste your license key and OpenRouter key, scan the pairing code with your Android phone, and place calls immediately.
-                      </p>
-                    </div>
-                  </div>
-                </div>
-
-                <div className="lg:col-span-5 bg-slate-100 border-t lg:border-t-0 lg:border-l border-slate-200 min-h-[260px] relative">
-                  {!failedImages.ai ? (
-                    <img
-                      src={aiFlowImg}
-                      alt="DialBridge live AI voice call flow diagram from desktop to Android phone over local audio bridge"
-                      referrerPolicy="no-referrer"
-                      onError={() => markImgFailed('ai')}
-                      className="w-full h-full object-cover lg:absolute lg:inset-0"
-                    />
-                  ) : (
-                    <div className="w-full h-full flex items-center justify-center p-8 text-xs text-slate-500">
-                      DialBridge Live Call Flow
-                    </div>
-                  )}
-                </div>
-              </div>
-            </section>
-
-            {/* Pricing Section */}
-            <section id="pricing" className="scroll-mt-24 space-y-6">
-              <div className="max-w-2xl">
-                <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
-                  Simple one-time licensing
-                </h2>
-                <p className="mt-2 text-sm text-slate-600">
-                  Purchase once and keep your license keys permanently. Renew updates &amp; support yearly anytime from your Customer Portal.
-                </p>
-              </div>
-
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-6 items-stretch">
-                {/* Single-User Card */}
-                <article className="bg-white border border-slate-200 rounded-xl p-7 flex flex-col justify-between gap-6">
-                  <div>
-                    <div className="flex items-baseline justify-between gap-4">
-                      <h3 className="text-lg font-bold text-slate-900">Single-User License</h3>
-                      <span className="text-xs text-slate-500 whitespace-nowrap">1 PC · 1 key</span>
-                    </div>
-                    <div className="mt-4 flex items-baseline gap-2">
-                      <span className="text-4xl font-bold tracking-tight text-slate-900 font-mono tabular-nums">
-                        {formatInr(singlePlan?.priceInrPaise ?? 499900)}
-                      </span>
-                      <span className="text-xs text-slate-500">one-time payment</span>
-                    </div>
-                    <p className="mt-3 text-xs text-slate-600 leading-relaxed">
-                      Perpetual license for 1 Windows PC and workspace. Includes 1 year of software updates and support.
-                    </p>
-                    <ul className="mt-5 space-y-2.5 text-xs text-slate-700">
-                      <li className="flex items-center gap-2">
-                        <Check className="h-4 w-4 text-emerald-700 shrink-0" />
-                        <span>24-hour free trial available (auto-locks at 24h UTC)</span>
-                      </li>
-                      <li className="flex items-center gap-2">
-                        <Check className="h-4 w-4 text-emerald-700 shrink-0" />
-                        <span>Bulk calls, Press 1/2/3 IVR, Inbound AI &amp; recordings</span>
-                      </li>
-                      <li className="flex items-center gap-2">
-                        <Check className="h-4 w-4 text-emerald-700 shrink-0" />
-                        <span>First-run setup for license &amp; OpenRouter key</span>
-                      </li>
-                      <li className="flex items-center gap-2">
-                        <Check className="h-4 w-4 text-emerald-700 shrink-0" />
-                        <span>1 year of updates &amp; support included</span>
-                      </li>
-                    </ul>
-                  </div>
-
-                  <div className="space-y-2.5">
-                    <button
-                      type="button"
-                      disabled={busyAction === 'single_onetime'}
-                      onClick={() => handleCheckout({ planCode: 'single_onetime' })}
-                      className="w-full py-2.5 px-4 text-xs font-semibold text-white bg-slate-900 hover:bg-slate-800 rounded-lg transition-colors whitespace-nowrap"
-                    >
-                      {busyAction === 'single_onetime'
-                        ? 'Opening Razorpay...'
-                        : `Buy Single-User — ${formatInr(singlePlan?.priceInrPaise ?? 499900)}`}
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busyAction === 'trial'}
-                      onClick={handleClaimTrial}
-                      className="w-full py-2.5 px-4 text-xs font-medium text-emerald-800 bg-emerald-50 hover:bg-emerald-100 rounded-lg transition-colors whitespace-nowrap"
-                    >
-                      {busyAction === 'trial' ? 'Starting trial...' : 'Try Free for 24 Hours'}
-                    </button>
-                  </div>
-                </article>
-
-                {/* Reseller 25-Key Pack Card */}
-                <article className="bg-slate-900 text-white border border-slate-900 rounded-xl p-7 flex flex-col justify-between gap-6">
-                  <div>
-                    <div className="flex items-baseline justify-between gap-4">
-                      <h3 className="text-lg font-bold">Reseller 25-Key Pack</h3>
-                      <span className="text-xs text-slate-400 whitespace-nowrap">
-                        25 keys · software only
-                      </span>
-                    </div>
-                    <div className="mt-4 flex items-baseline gap-2">
-                      <span className="text-4xl font-bold tracking-tight font-mono tabular-nums">
-                        {formatInr(resellerPlan?.priceInrPaise ?? 1499900)}
-                      </span>
-                      <span className="text-xs text-slate-400">one-time payment</span>
-                    </div>
-                    <p className="mt-3 text-xs text-slate-300 leading-relaxed">
-                      Receive 25 individual perpetual license keys plus the compiled software only — nothing else. Includes 1 year of updates and support.
-                    </p>
-                    <ul className="mt-5 space-y-2.5 text-xs text-slate-200">
-                      <li className="flex items-center gap-2">
-                        <Check className="h-4 w-4 text-emerald-400 shrink-0" />
-                        <span>25 unique license keys generated instantly after payment</span>
-                      </li>
-                      <li className="flex items-center gap-2">
-                        <Check className="h-4 w-4 text-emerald-400 shrink-0" />
-                        <span>Each key activates 1 separate customer Windows PC</span>
-                      </li>
-                      <li className="flex items-center gap-2">
-                        <Check className="h-4 w-4 text-emerald-400 shrink-0" />
-                        <span>Copy all keys or export CSV inside your portal</span>
-                      </li>
-                      <li className="flex items-center gap-2">
-                        <Check className="h-4 w-4 text-emerald-400 shrink-0" />
-                        <span>1 year of updates &amp; support included</span>
-                      </li>
-                    </ul>
-                  </div>
-
-                  <button
-                    type="button"
-                    disabled={busyAction === 'reseller_25_pack'}
-                    onClick={() => handleCheckout({ planCode: 'reseller_25_pack' })}
-                    className="w-full py-2.5 px-4 text-xs font-semibold text-slate-900 bg-white hover:bg-slate-100 rounded-lg transition-colors whitespace-nowrap"
-                  >
-                    {busyAction === 'reseller_25_pack'
-                      ? 'Opening Razorpay...'
-                      : `Buy Reseller Pack — ${formatInr(resellerPlan?.priceInrPaise ?? 1499900)}`}
-                  </button>
-                </article>
-              </div>
-
-              <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-slate-500">
-                <p>
-                  Optional annual updates &amp; support renewal inside the Customer Portal:{' '}
-                  <span className="font-mono tabular-nums text-slate-700">
-                    {formatInr(renewalSinglePlan?.priceInrPaise ?? 149900)}/yr
-                  </span>{' '}
-                  Single-User ·{' '}
-                  <span className="font-mono tabular-nums text-slate-700">
-                    {formatInr(renewalResellerPlan?.priceInrPaise ?? 399900)}/yr
-                  </span>{' '}
-                  Reseller 25-key batch.
-                </p>
-                {publicReleases.length > 0 && (
-                  <span>{publicReleases.length} release(s) ready in portal</span>
-                )}
-              </div>
-              {!razorpayConfigured && (
-                <p className="text-xs text-slate-500">
-                  Online checkout activates automatically once Razorpay server credentials are configured.
-                </p>
-              )}
-            </section>
-
-            {/* FAQ Section */}
-            <section id="faq" className="scroll-mt-24 space-y-6">
-              <div className="max-w-2xl">
-                <h2 className="text-2xl sm:text-3xl font-bold tracking-tight text-slate-900">
-                  Frequently asked questions
-                </h2>
-                <p className="mt-2 text-sm text-slate-600">
-                  Everything to know about licensing, privacy, renewals, and Windows setup.
-                </p>
-              </div>
-
-              <div className="bg-white border border-slate-200 rounded-xl divide-y divide-slate-200">
-                {FAQ_ITEMS.map((item, idx) => {
-                  const isOpen = openFaq === idx;
-                  return (
-                    <div key={item.q}>
-                      <button
-                        type="button"
-                        aria-expanded={isOpen}
-                        onClick={() => setOpenFaq(isOpen ? null : idx)}
-                        className="w-full px-6 py-4 text-left flex items-center justify-between gap-4 hover:bg-slate-50 transition-colors"
-                      >
-                        <span className="text-sm font-semibold text-slate-900">{item.q}</span>
-                        <ChevronDown
-                          className={`h-4 w-4 text-slate-500 shrink-0 transition-transform ${
-                            isOpen ? 'rotate-180' : ''
-                          }`}
-                        />
-                      </button>
-                      {isOpen && (
-                        <div className="px-6 pb-5 text-sm text-slate-600 leading-relaxed max-w-3xl">
-                          {item.a}
-                        </div>
-                      )}
-                    </div>
-                  );
-                })}
-              </div>
-            </section>
-
-            {/* Closing CTA */}
-            {!embedded && (
-              <section className="bg-slate-900 text-white rounded-xl p-8 sm:p-10 flex flex-wrap items-center justify-between gap-6">
-                <div className="max-w-xl">
-                  <h2 className="text-xl sm:text-2xl font-bold tracking-tight">
-                    Ready to launch DialBridge on your own Windows PC?
-                  </h2>
-                  <p className="mt-2 text-sm text-slate-300">
-                    Create your account to start a 24-hour free trial, purchase a license, or manage renewals.
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  onClick={() => openPortalAuth('register')}
-                  className="inline-flex items-center gap-2 px-5 py-3 text-sm font-semibold text-slate-900 bg-white hover:bg-slate-100 rounded-lg transition-colors whitespace-nowrap shrink-0"
-                >
-                  <span>{currentUser ? 'Go to Customer Portal' : 'Create Account'}</span>
-                  <ArrowRight className="h-4 w-4" />
-                </button>
-              </section>
-            )}
-          </div>
-        )}
-
-        {/* ================================================================= */}
-        {/* CUSTOMER PORTAL (Register/Login + Purchase, Renew, Keys, Downloads) */}
+      {/* Centered workspace container for Customer Portal & Owner Console */}
+      {activeSection !== 'store' && (
+        <div
+          className={
+            embedded
+              ? 'space-y-6'
+              : 'min-h-[calc(100vh-72px)] bg-slate-50 py-8 sm:py-12'
+          }
+        >
+          <div className={embedded ? 'space-y-6' : 'max-w-6xl mx-auto px-4 sm:px-6 lg:px-8 space-y-8'}>
         {/* ================================================================= */}
         {activeSection === 'portal' && (
           <div className="space-y-6">
@@ -2674,57 +2156,9 @@ export function CommercialStoreView({ embedded = false }: CommercialStoreViewPro
           </div>
         )}
 
-        {/* Quiet Footer (NO Web App link) */}
-        {!embedded && (
-          <footer className="pt-10 pb-4 border-t border-slate-200 flex flex-wrap items-center justify-between gap-6 text-xs text-slate-500">
-            <span className="font-bold text-slate-900 text-sm">DialBridge</span>
-            <div className="flex flex-wrap items-center gap-5">
-              <button
-                type="button"
-                onClick={() => navigateToAnchor('features')}
-                className="hover:text-slate-900"
-              >
-                Features
-              </button>
-              <button
-                type="button"
-                onClick={() => navigateToAnchor('how-it-works')}
-                className="hover:text-slate-900"
-              >
-                How It Works
-              </button>
-              <button
-                type="button"
-                onClick={() => navigateToAnchor('pricing')}
-                className="hover:text-slate-900"
-              >
-                Pricing
-              </button>
-              <button
-                type="button"
-                onClick={() => navigateToAnchor('faq')}
-                className="hover:text-slate-900"
-              >
-                FAQ
-              </button>
-              <button
-                type="button"
-                onClick={() => {
-                  setActiveSection('portal');
-                  window.scrollTo({ top: 0, behavior: 'smooth' });
-                }}
-                className="hover:text-slate-900"
-              >
-                Customer Portal
-              </button>
-            </div>
-            <div className="flex items-center gap-2">
-              <ShieldCheck className="h-4 w-4 text-emerald-700 shrink-0" />
-              <span>Calls, SMS &amp; OTPs stay on the buyer&apos;s own PC.</span>
-            </div>
-          </footer>
-        )}
-      </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
