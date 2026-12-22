@@ -11,6 +11,7 @@ import {
   RefreshCw,
   RotateCcw,
   Trash2,
+  Upload,
   X,
 } from 'lucide-react';
 import { LandingPageSection } from './LandingPageSection';
@@ -223,6 +224,7 @@ export function CommercialStoreView({ embedded = false }: CommercialStoreViewPro
   const [authReady, setAuthReady] = useState(false);
   const [authMode, setAuthMode] = useState<'login' | 'register'>('register');
   const [pendingAction, setPendingAction] = useState<PendingAction>(null);
+  const [needsOwnerSetup, setNeedsOwnerSetup] = useState(false);
 
   // Auth form fields
   const [formName, setFormName] = useState('');
@@ -258,11 +260,15 @@ export function CommercialStoreView({ embedded = false }: CommercialStoreViewPro
   const [serverOffsetMs, setServerOffsetMs] = useState(0);
 
   // Admin release form
+  const [relMode, setRelMode] = useState<'upload' | 'url'>('upload');
   const [relEdition, setRelEdition] = useState<'windows_bundle' | 'apk'>('windows_bundle');
   const [relVersion, setRelVersion] = useState('1.0.0');
   const [relUrl, setRelUrl] = useState('');
   const [relSha, setRelSha] = useState('');
   const [relNotes, setRelNotes] = useState('');
+  const [relFile, setRelFile] = useState<File | null>(null);
+  const [uploadProgress, setUploadProgress] = useState<number | null>(null);
+  const [uploadingRelease, setUploadingRelease] = useState(false);
 
   // Admin price editor state
   const [priceDrafts, setPriceDrafts] = useState<Record<string, string>>({});
@@ -314,12 +320,19 @@ export function CommercialStoreView({ embedded = false }: CommercialStoreViewPro
 
   const checkSession = useCallback(async () => {
     try {
-      const res = await fetch('/api/portal/auth/me', {
-        credentials: 'include',
-        headers: { 'X-Requested-With': 'DialBridge' },
-      });
-      if (res.ok) {
-        const data = (await res.json()) as { sessionToken: string; user: PortalUser };
+      const [meRes, statusRes] = await Promise.all([
+        fetch('/api/portal/auth/me', {
+          credentials: 'include',
+          headers: { 'X-Requested-With': 'DialBridge' },
+        }),
+        fetch('/api/portal/auth/status').catch(() => null),
+      ]);
+      if (statusRes?.ok) {
+        const s = (await statusRes.json()) as { needsOwnerSetup?: boolean };
+        setNeedsOwnerSetup(Boolean(s.needsOwnerSetup));
+      }
+      if (meRes.ok) {
+        const data = (await meRes.json()) as { sessionToken: string; user: PortalUser };
         setSessionToken(data.sessionToken || '');
         setCurrentUser(data.user);
         setProfileName(data.user.name);
@@ -852,6 +865,91 @@ export function CommercialStoreView({ embedded = false }: CommercialStoreViewPro
   const handlePublishRelease = async (e: React.FormEvent) => {
     e.preventDefault();
     setError('');
+    setMessage('');
+
+    if (relMode === 'upload') {
+      if (!relFile) {
+        setError(
+          relEdition === 'apk'
+            ? 'Choose an Android .apk file to upload.'
+            : 'Choose a Windows .exe, .zip, or .msi file to upload.'
+        );
+        return;
+      }
+      setUploadingRelease(true);
+      setUploadProgress(0);
+      try {
+        const initRes = await portalFetch('/api/store/admin/releases/upload-init', {
+          method: 'POST',
+          body: JSON.stringify({
+            edition: relEdition,
+            version: relVersion,
+            filename: relFile.name,
+            totalBytes: relFile.size,
+            notes: relNotes,
+          }),
+        });
+        const initData = (await initRes.json()) as {
+          uploadId?: string;
+          chunkSizeBytes?: number;
+          error?: string;
+        };
+        if (!initRes.ok || !initData.uploadId) {
+          setError(initData.error || 'Could not start file upload.');
+          return;
+        }
+
+        const chunkSize = initData.chunkSizeBytes || 4 * 1024 * 1024;
+        let offset = 0;
+        while (offset < relFile.size) {
+          const end = Math.min(offset + chunkSize, relFile.size);
+          const slice = relFile.slice(offset, end);
+          const chunkRes = await portalFetch(
+            `/api/store/admin/releases/upload-chunk/${encodeURIComponent(initData.uploadId)}`,
+            {
+              method: 'PUT',
+              headers: {
+                'Content-Type': 'application/octet-stream',
+                'X-Upload-Offset': String(offset),
+              },
+              body: slice,
+            }
+          );
+          if (!chunkRes.ok) {
+            const errData = (await chunkRes.json().catch(() => ({}))) as { error?: string };
+            setError(errData.error || 'Upload interrupted. Please try again.');
+            return;
+          }
+          offset = end;
+          setUploadProgress(Math.min(99, Math.round((offset / relFile.size) * 100)));
+        }
+
+        const doneRes = await portalFetch(
+          `/api/store/admin/releases/upload-complete/${encodeURIComponent(initData.uploadId)}`,
+          { method: 'POST' }
+        );
+        const doneData = (await doneRes.json()) as { ok?: boolean; error?: string };
+        if (!doneRes.ok) {
+          setError(doneData.error || 'Could not finalize uploaded release.');
+          return;
+        }
+
+        setUploadProgress(100);
+        setRelFile(null);
+        setRelNotes('');
+        setMessage('Installer uploaded and published — buyers can download it immediately.');
+        await loadStore();
+        await loadPortal();
+        await loadAdmin();
+      } catch {
+        setError('Network error during upload. Please try again.');
+      } finally {
+        setUploadingRelease(false);
+        window.setTimeout(() => setUploadProgress(null), 1200);
+      }
+      return;
+    }
+
     const res = await portalFetch('/api/store/admin/releases', {
       method: 'POST',
       body: JSON.stringify({
@@ -1202,6 +1300,12 @@ export function CommercialStoreView({ embedded = false }: CommercialStoreViewPro
                     Log In
                   </button>
                 </div>
+
+                {needsOwnerSetup && (
+                  <p className="text-[11px] text-slate-700 bg-slate-50 border border-slate-200 rounded-lg px-3 py-2">
+                    <strong>First-time Owner setup:</strong> No owner account exists yet. Create your account on the <strong>Register</strong> tab — the first registered account automatically receives Owner Console access.
+                  </p>
+                )}
 
                 <form onSubmit={(e) => void handleAuthSubmit(e)} className="space-y-4">
                   {authMode === 'register' && (
@@ -1969,75 +2073,164 @@ export function CommercialStoreView({ embedded = false }: CommercialStoreViewPro
 
             {/* Publish Releases */}
             <section className="bg-white border border-slate-200 rounded-xl p-6 space-y-4">
-              <h3 className="text-sm font-semibold text-slate-900">
-                Published Releases (Auto-Delivered Downloads)
-              </h3>
+              <div className="flex flex-wrap items-center justify-between gap-3">
+                <div>
+                  <h3 className="text-sm font-semibold text-slate-900">
+                    Published Releases (Auto-Delivered Downloads)
+                  </h3>
+                  <p className="text-xs text-slate-500 mt-0.5">
+                    Upload your Windows (.exe / .zip / .msi) and Android (.apk) files directly, or link an external HTTPS URL.
+                  </p>
+                </div>
+                <div className="inline-flex p-0.5 bg-slate-100 rounded-lg text-xs">
+                  <button
+                    type="button"
+                    onClick={() => setRelMode('upload')}
+                    className={`px-3 py-1.5 font-medium rounded-md transition-colors ${
+                      relMode === 'upload'
+                        ? 'bg-white text-slate-900 shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    Upload File
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setRelMode('url')}
+                    className={`px-3 py-1.5 font-medium rounded-md transition-colors ${
+                      relMode === 'url'
+                        ? 'bg-white text-slate-900 shadow-sm'
+                        : 'text-slate-600 hover:text-slate-900'
+                    }`}
+                  >
+                    External URL
+                  </button>
+                </div>
+              </div>
+
               <form
                 onSubmit={(e) => void handlePublishRelease(e)}
-                className="grid grid-cols-1 md:grid-cols-12 gap-3"
+                className="space-y-3"
               >
-                <select
-                  value={relEdition}
-                  onChange={(e) => setRelEdition(e.target.value as 'windows_bundle' | 'apk')}
-                  className="md:col-span-2 px-2.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg"
-                >
-                  <option value="windows_bundle">Windows ZIP</option>
-                  <option value="apk">Android APK</option>
-                </select>
-                <input
-                  type="text"
-                  required
-                  value={relVersion}
-                  onChange={(e) => setRelVersion(e.target.value)}
-                  placeholder="Version (1.0.0)"
-                  className="md:col-span-2 px-2.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg font-mono"
-                />
-                <input
-                  type="url"
-                  required
-                  value={relUrl}
-                  onChange={(e) => setRelUrl(e.target.value)}
-                  placeholder="https://... download URL"
-                  className="md:col-span-4 px-2.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg"
-                />
-                <input
-                  type="text"
-                  value={relNotes}
-                  onChange={(e) => setRelNotes(e.target.value)}
-                  placeholder="Release notes"
-                  className="md:col-span-2 px-2.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg"
-                />
-                <button
-                  type="submit"
-                  className="md:col-span-2 px-3 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 rounded-lg"
-                >
-                  Publish
-                </button>
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+                  <select
+                    value={relEdition}
+                    onChange={(e) => {
+                      const next = e.target.value as 'windows_bundle' | 'apk';
+                      setRelEdition(next);
+                      setRelFile(null);
+                    }}
+                    className="md:col-span-3 px-2.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg"
+                  >
+                    <option value="windows_bundle">Windows (.exe / .zip / .msi)</option>
+                    <option value="apk">Android (.apk)</option>
+                  </select>
+                  <input
+                    type="text"
+                    required
+                    value={relVersion}
+                    onChange={(e) => setRelVersion(e.target.value)}
+                    placeholder="Version (1.0.0)"
+                    className="md:col-span-2 px-2.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg font-mono"
+                  />
+                  {relMode === 'upload' ? (
+                    <label className="md:col-span-4 flex items-center gap-2 px-3 py-2 text-xs bg-slate-50 border border-dashed border-slate-300 rounded-lg cursor-pointer hover:bg-slate-100 transition-colors min-w-0">
+                      <Upload className="h-3.5 w-3.5 text-slate-600 shrink-0" />
+                      <span className="truncate text-slate-700">
+                        {relFile
+                          ? `${relFile.name} (${(relFile.size / (1024 * 1024)).toFixed(1)} MB)`
+                          : relEdition === 'apk'
+                            ? 'Choose Android .apk file'
+                            : 'Choose Windows .exe / .zip file'}
+                      </span>
+                      <input
+                        type="file"
+                        accept={relEdition === 'apk' ? '.apk' : '.exe,.zip,.msi'}
+                        className="hidden"
+                        onChange={(e) => setRelFile(e.target.files?.[0] || null)}
+                      />
+                    </label>
+                  ) : (
+                    <input
+                      type="url"
+                      required
+                      value={relUrl}
+                      onChange={(e) => setRelUrl(e.target.value)}
+                      placeholder="https://... download URL"
+                      className="md:col-span-4 px-2.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg"
+                    />
+                  )}
+                  <input
+                    type="text"
+                    value={relNotes}
+                    onChange={(e) => setRelNotes(e.target.value)}
+                    placeholder="Release notes"
+                    className="md:col-span-3 px-2.5 py-2 text-xs bg-slate-50 border border-slate-200 rounded-lg"
+                  />
+                </div>
+
+                <div className="flex flex-wrap items-center justify-between gap-3">
+                  <div className="text-[11px] text-slate-500">
+                    {relMode === 'upload'
+                      ? 'Uploaded files are saved securely outside public folders and served only through 15-minute signed download links. Max 300 MB per file.'
+                      : 'External HTTPS links (such as GitHub Releases) survive container redeploys automatically.'}
+                  </div>
+                  <button
+                    type="submit"
+                    disabled={uploadingRelease}
+                    className="px-4 py-2 text-xs font-semibold text-white bg-emerald-700 hover:bg-emerald-800 disabled:opacity-60 rounded-lg whitespace-nowrap"
+                  >
+                    {uploadingRelease
+                      ? `Uploading ${uploadProgress ?? 0}%...`
+                      : relMode === 'upload'
+                        ? 'Upload & Publish'
+                        : 'Publish URL'}
+                  </button>
+                </div>
+
+                {uploadProgress !== null && (
+                  <div className="h-2 w-full bg-slate-100 rounded-full overflow-hidden">
+                    <div
+                      className="h-full bg-emerald-600 transition-all duration-150"
+                      style={{ width: `${uploadProgress}%` }}
+                    />
+                  </div>
+                )}
               </form>
 
               <div className="divide-y divide-slate-100">
-                {adminData.releases.map((r) => (
-                  <div
-                    key={r.id}
-                    className="py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
-                  >
-                    <div className="min-w-0 truncate">
-                      <span className="font-semibold text-slate-900">
-                        {r.edition === 'apk' ? 'Android APK' : 'Windows Package'} v{r.version}
-                      </span>
-                      <span className="text-slate-400 mx-2">·</span>
-                      <span className="text-slate-600 font-mono">{r.downloadUrl}</span>
-                    </div>
-                    <button
-                      type="button"
-                      onClick={() => void handleDeleteRelease(r.id)}
-                      className="inline-flex items-center gap-1 px-2 py-1 text-red-700 hover:bg-red-50 rounded shrink-0"
+                {adminData.releases.map((r) => {
+                  const isUploaded = Boolean(r.downloadUrl?.startsWith('/api/release-files/'));
+                  return (
+                    <div
+                      key={r.id}
+                      className="py-3 flex flex-wrap items-center justify-between gap-3 text-xs"
                     >
-                      <Trash2 className="h-3.5 w-3.5" />
-                      <span>Remove</span>
-                    </button>
-                  </div>
-                ))}
+                      <div className="min-w-0">
+                        <span className="font-semibold text-slate-900">
+                          {r.edition === 'apk' ? 'Android APK' : 'Windows Package'} v{r.version}
+                        </span>
+                        <span className="text-slate-400 mx-2">·</span>
+                        <span className="text-slate-600">
+                          {isUploaded ? 'Direct upload' : r.downloadUrl}
+                        </span>
+                        {r.sha256 && (
+                          <span className="text-slate-400 font-mono ml-2">
+                            sha256:{r.sha256.slice(0, 12)}
+                          </span>
+                        )}
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => void handleDeleteRelease(r.id)}
+                        className="inline-flex items-center gap-1 px-2 py-1 text-red-700 hover:bg-red-50 rounded shrink-0"
+                      >
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>Remove</span>
+                      </button>
+                    </div>
+                  );
+                })}
               </div>
             </section>
 

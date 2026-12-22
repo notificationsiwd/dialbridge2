@@ -21,6 +21,31 @@ import {
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const SCHEMA_SQL_PATH = path.resolve(__dirname, '../src/db/schema.sql');
+const RELEASES_DIR = path.resolve(__dirname, '../data/releases');
+const LOCAL_RELEASE_PREFIX = '/api/release-files/';
+const MAX_RELEASE_UPLOAD_BYTES = 300 * 1024 * 1024; // 300 MB max per installer
+const UPLOAD_CHUNK_BYTES = 4 * 1024 * 1024; // 4 MB chunks to bypass proxy body limits
+const UPLOAD_TTL_MS = 30 * 60 * 1000;
+const ALLOWED_RELEASE_EXTS: Record<'windows_bundle' | 'apk', string[]> = {
+  windows_bundle: ['.exe', '.zip', '.msi'],
+  apk: ['.apk'],
+};
+
+interface PendingReleaseUpload {
+  uploadId: string;
+  userId: number;
+  edition: 'windows_bundle' | 'apk';
+  version: string;
+  notes: string;
+  originalName: string;
+  storedName: string;
+  partPath: string;
+  totalBytes: number;
+  bytesReceived: number;
+  createdAt: number;
+}
+
+const pendingUploads = new Map<string, PendingReleaseUpload>();
 
 const DOWNLOAD_TOKEN_TTL_MS = 15 * 60 * 1000;
 const MACHINE_RESET_COOLDOWN_MS = 30 * 24 * 60 * 60 * 1000;
@@ -64,6 +89,67 @@ function timingSafeEqualStr(a: string, b: string): boolean {
   const bufB = Buffer.from(b);
   if (bufA.length !== bufB.length) return false;
   return crypto.timingSafeEqual(bufA, bufB);
+}
+
+function safeDigestEqual(a: string, b: string): boolean {
+  const digestA = crypto.createHash('sha256').update(a, 'utf8').digest();
+  const digestB = crypto.createHash('sha256').update(b, 'utf8').digest();
+  return crypto.timingSafeEqual(digestA, digestB);
+}
+
+function getEnvOwnerConfig(): { email: string; password: string } | null {
+  const password = (process.env.MASTER_ADMIN_PASSWORD || '').trim();
+  if (!password) return null;
+  const email = (process.env.MASTER_ADMIN_EMAIL || 'admin@dialbridge.local').trim().toLowerCase();
+  return { email, password };
+}
+
+function ensureReleasesDir(): void {
+  if (!fs.existsSync(RELEASES_DIR)) {
+    fs.mkdirSync(RELEASES_DIR, { recursive: true });
+  }
+}
+
+function sanitizeDownloadFilename(raw: string): string {
+  const base = path.basename(raw.replace(/\\/g, '/'));
+  const cleaned = base.replace(/[^A-Za-z0-9._-]/g, '_').replace(/^\.+/, '');
+  return cleaned.slice(0, 120) || 'dialbridge-installer';
+}
+
+function resolveUploadedReleasePath(downloadUrl: string): string | null {
+  if (!downloadUrl.startsWith(LOCAL_RELEASE_PREFIX)) return null;
+  const fileName = downloadUrl.slice(LOCAL_RELEASE_PREFIX.length);
+  if (!fileName || fileName.includes('/') || fileName.includes('\\') || fileName.includes('..')) {
+    return null;
+  }
+  if (!/^[A-Za-z0-9._-]+$/.test(fileName)) return null;
+  const resolved = path.resolve(RELEASES_DIR, fileName);
+  if (!resolved.startsWith(RELEASES_DIR + path.sep)) return null;
+  return resolved;
+}
+
+function computeFileSha256(filePath: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const hash = crypto.createHash('sha256');
+    const stream = fs.createReadStream(filePath);
+    stream.on('data', (chunk) => hash.update(chunk));
+    stream.on('end', () => resolve(hash.digest('hex')));
+    stream.on('error', reject);
+  });
+}
+
+function cleanupExpiredUploads(): void {
+  const now = Date.now();
+  for (const [id, session] of pendingUploads.entries()) {
+    if (now - session.createdAt > UPLOAD_TTL_MS) {
+      pendingUploads.delete(id);
+      try {
+        if (fs.existsSync(session.partPath)) fs.unlinkSync(session.partPath);
+      } catch {
+        // Ignore cleanup errors
+      }
+    }
+  }
 }
 
 function hashPassword(password: string): string {
@@ -339,7 +425,9 @@ function normalizeLicenseKey(raw: string): string {
 
 function isSafeDownloadUrl(url: string): boolean {
   const trimmed = url.trim();
-  if (trimmed.startsWith('/') && !trimmed.startsWith('//')) return true;
+  if (trimmed.startsWith(LOCAL_RELEASE_PREFIX)) {
+    return resolveUploadedReleasePath(trimmed) !== null;
+  }
   try {
     const parsed = new URL(trimmed);
     return parsed.protocol === 'https:' || parsed.protocol === 'http:';
@@ -649,6 +737,22 @@ export function registerLicensingRoutes(app: express.Express): void {
   // =========================================================================
   // Customer Portal Auth (Register / Login with mandatory Name, Email, Phone)
   // =========================================================================
+  app.get('/api/portal/auth/status', async (_req: Request, res: Response) => {
+    try {
+      const envOwner = getEnvOwnerConfig();
+      const countRows = await db
+        .select({ count: sql<number>`count(*)::int` })
+        .from(commercialUsers);
+      const totalUsers = countRows[0]?.count ?? 0;
+      res.json({
+        needsOwnerSetup: !envOwner && totalUsers === 0,
+        ownerConfiguredViaEnv: Boolean(envOwner),
+      });
+    } catch {
+      res.json({ needsOwnerSetup: false, ownerConfiguredViaEnv: false });
+    }
+  });
+
   app.post('/api/portal/auth/register', async (req: Request, res: Response) => {
     try {
       const ip = getClientIp(req);
@@ -697,11 +801,16 @@ export function registerLicensingRoutes(app: express.Express): void {
         return;
       }
 
-      const ownerEmail = (process.env.MASTER_ADMIN_EMAIL || '').trim().toLowerCase();
+      const envOwner = getEnvOwnerConfig();
+      if (envOwner && safeDigestEqual(email, envOwner.email)) {
+        res.status(403).json({
+          error: 'This email is reserved for the Master Admin. Please sign in on the Log In tab.',
+        });
+        return;
+      }
+
       let role = 'customer';
-      if (ownerEmail && email === ownerEmail) {
-        role = 'owner';
-      } else {
+      if (!envOwner) {
         const countRows = await db
           .select({ count: sql<number>`count(*)::int` })
           .from(commercialUsers);
@@ -756,6 +865,55 @@ export function registerLicensingRoutes(app: express.Express): void {
 
       if (!email || !password) {
         res.status(400).json({ error: 'Email and password are required.' });
+        return;
+      }
+
+      // Always allow server-configured MASTER_ADMIN_EMAIL / MASTER_ADMIN_PASSWORD to sign in as Owner
+      const envOwner = getEnvOwnerConfig();
+      if (
+        envOwner &&
+        safeDigestEqual(email, envOwner.email) &&
+        safeDigestEqual(password, envOwner.password)
+      ) {
+        const existingOwner = await db
+          .select()
+          .from(commercialUsers)
+          .where(eq(commercialUsers.email, envOwner.email))
+          .limit(1);
+
+        let ownerUser: CommercialUserRow;
+        if (existingOwner[0]) {
+          const updated = await db
+            .update(commercialUsers)
+            .set({
+              role: 'owner',
+              passwordHash: hashPassword(envOwner.password),
+              updatedAt: new Date(),
+            })
+            .where(eq(commercialUsers.id, existingOwner[0].id))
+            .returning();
+          ownerUser = updated[0];
+        } else {
+          const inserted = await db
+            .insert(commercialUsers)
+            .values({
+              uid: `owner:${crypto.randomUUID()}`,
+              email: envOwner.email,
+              name: 'Master Admin',
+              phone: '0000000000',
+              passwordHash: hashPassword(envOwner.password),
+              role: 'owner',
+            })
+            .returning();
+          ownerUser = inserted[0];
+        }
+
+        const token = await createPortalSession(ownerUser.id);
+        setSessionCookie(req, res, token);
+        res.json({
+          sessionToken: token,
+          user: sanitizePublicUser(ownerUser),
+        });
         return;
       }
 
@@ -1634,6 +1792,22 @@ export function registerLicensingRoutes(app: express.Express): void {
         licenseId: payload.licenseId === 'owner' ? null : payload.licenseId,
       });
 
+      // Serve directly uploaded releases securely through this signed endpoint (never exposed publicly)
+      if (rel.downloadUrl.startsWith(LOCAL_RELEASE_PREFIX)) {
+        const localPath = resolveUploadedReleasePath(rel.downloadUrl);
+        if (!localPath || !fs.existsSync(localPath)) {
+          res.status(404).send('Uploaded release file is missing on server.');
+          return;
+        }
+        const ext = path.extname(localPath).toLowerCase() || (rel.edition === 'apk' ? '.apk' : '.exe');
+        const friendlyName = sanitizeDownloadFilename(
+          `DialBridge-${rel.edition === 'apk' ? 'Android' : 'Windows'}-v${rel.version}${ext}`
+        );
+        res.setHeader('X-Content-Type-Options', 'nosniff');
+        res.download(localPath, friendlyName);
+        return;
+      }
+
       res.redirect(302, rel.downloadUrl);
     } catch (error) {
       console.error('Download redirect failed:', error);
@@ -1862,6 +2036,174 @@ export function registerLicensingRoutes(app: express.Express): void {
     }
   );
 
+  // Chunked binary file upload for Windows EXE/ZIP/MSI and Android APK (Owner only)
+  app.post(
+    '/api/store/admin/releases/upload-init',
+    requirePortalAuth,
+    (req: PortalAuthRequest, res: Response) => {
+      try {
+        const owner = requireOwner(req, res);
+        if (!owner) return;
+        cleanupExpiredUploads();
+        ensureReleasesDir();
+
+        const b = (req.body || {}) as {
+          edition?: string;
+          version?: string;
+          filename?: string;
+          totalBytes?: number;
+          notes?: string;
+        };
+
+        const edition: 'windows_bundle' | 'apk' = b.edition === 'apk' ? 'apk' : 'windows_bundle';
+        const version = typeof b.version === 'string' ? b.version.trim().slice(0, 40) : '';
+        const rawName = typeof b.filename === 'string' ? b.filename.trim() : '';
+        const totalBytes = Number(b.totalBytes);
+        const notes = typeof b.notes === 'string' ? b.notes.trim().slice(0, 500) : '';
+
+        if (!version) {
+          res.status(400).json({ error: 'Enter a version number (for example 1.0.0).' });
+          return;
+        }
+        if (!rawName || !Number.isFinite(totalBytes) || totalBytes <= 0) {
+          res.status(400).json({ error: 'Choose a non-empty installer file to upload.' });
+          return;
+        }
+        if (totalBytes > MAX_RELEASE_UPLOAD_BYTES) {
+          res.status(400).json({ error: 'File exceeds the 300 MB upload limit.' });
+          return;
+        }
+
+        const safeOriginal = sanitizeDownloadFilename(rawName);
+        const ext = path.extname(safeOriginal).toLowerCase();
+        if (!ALLOWED_RELEASE_EXTS[edition].includes(ext)) {
+          const expected = ALLOWED_RELEASE_EXTS[edition].join(', ');
+          res.status(400).json({
+            error: `Invalid file type (${ext || 'unknown'}). Allowed for this edition: ${expected}`,
+          });
+          return;
+        }
+
+        const uploadId = crypto.randomUUID();
+        const storedName = `${crypto.randomUUID()}${ext}`;
+        const partPath = path.resolve(RELEASES_DIR, `${uploadId}.part`);
+        if (!partPath.startsWith(RELEASES_DIR + path.sep)) {
+          res.status(400).json({ error: 'Invalid upload path.' });
+          return;
+        }
+
+        fs.writeFileSync(partPath, Buffer.alloc(0));
+        pendingUploads.set(uploadId, {
+          uploadId,
+          userId: owner.id,
+          edition,
+          version,
+          notes,
+          originalName: safeOriginal,
+          storedName,
+          partPath,
+          totalBytes: Math.round(totalBytes),
+          bytesReceived: 0,
+          createdAt: Date.now(),
+        });
+
+        res.json({ uploadId, chunkSizeBytes: UPLOAD_CHUNK_BYTES });
+      } catch (error) {
+        console.error('Release upload init failed:', error);
+        res.status(500).json({ error: 'Could not start file upload.' });
+      }
+    }
+  );
+
+  app.put(
+    '/api/store/admin/releases/upload-chunk/:uploadId',
+    requirePortalAuth,
+    express.raw({ type: 'application/octet-stream', limit: '8mb' }),
+    (req: PortalAuthRequest, res: Response) => {
+      try {
+        const owner = requireOwner(req, res);
+        if (!owner) return;
+
+        const uploadId = String(req.params.uploadId || '');
+        const session = pendingUploads.get(uploadId);
+        if (!session || session.userId !== owner.id) {
+          res.status(404).json({ error: 'Upload session expired or not found.' });
+          return;
+        }
+
+        const offset = Number(req.headers['x-upload-offset']);
+        const chunk = Buffer.isBuffer(req.body) ? req.body : Buffer.alloc(0);
+        if (!Number.isInteger(offset) || offset !== session.bytesReceived) {
+          res.status(409).json({
+            error: 'Upload chunk out of order. Please retry the upload.',
+            expectedOffset: session.bytesReceived,
+          });
+          return;
+        }
+        if (chunk.length === 0 || session.bytesReceived + chunk.length > session.totalBytes) {
+          res.status(400).json({ error: 'Invalid upload chunk size.' });
+          return;
+        }
+
+        fs.appendFileSync(session.partPath, chunk);
+        session.bytesReceived += chunk.length;
+        res.json({ ok: true, bytesReceived: session.bytesReceived });
+      } catch (error) {
+        console.error('Release upload chunk failed:', error);
+        res.status(500).json({ error: 'Could not write uploaded chunk.' });
+      }
+    }
+  );
+
+  app.post(
+    '/api/store/admin/releases/upload-complete/:uploadId',
+    requirePortalAuth,
+    async (req: PortalAuthRequest, res: Response) => {
+      try {
+        const owner = requireOwner(req, res);
+        if (!owner) return;
+
+        const uploadId = String(req.params.uploadId || '');
+        const session = pendingUploads.get(uploadId);
+        if (!session || session.userId !== owner.id) {
+          res.status(404).json({ error: 'Upload session expired or not found.' });
+          return;
+        }
+        if (session.bytesReceived !== session.totalBytes || !fs.existsSync(session.partPath)) {
+          res.status(400).json({ error: 'Upload is incomplete. Please retry uploading the file.' });
+          return;
+        }
+
+        const finalPath = path.resolve(RELEASES_DIR, session.storedName);
+        if (!finalPath.startsWith(RELEASES_DIR + path.sep)) {
+          res.status(400).json({ error: 'Invalid destination file path.' });
+          return;
+        }
+
+        const sha256 = await computeFileSha256(session.partPath);
+        fs.renameSync(session.partPath, finalPath);
+        pendingUploads.delete(uploadId);
+
+        const inserted = await db
+          .insert(releases)
+          .values({
+            edition: session.edition,
+            version: session.version,
+            downloadUrl: `${LOCAL_RELEASE_PREFIX}${session.storedName}`,
+            sha256,
+            notes: session.notes || `Uploaded file: ${session.originalName}`,
+            isActive: true,
+          })
+          .returning();
+
+        res.json({ ok: true, release: inserted[0], fileName: session.originalName, sha256 });
+      } catch (error) {
+        console.error('Release upload finalize failed:', error);
+        res.status(500).json({ error: 'Could not finalize uploaded release.' });
+      }
+    }
+  );
+
   app.delete(
     '/api/store/admin/releases/:id',
     requirePortalAuth,
@@ -1870,7 +2212,23 @@ export function registerLicensingRoutes(app: express.Express): void {
         const owner = requireOwner(req, res);
         if (!owner) return;
         const id = Number(req.params.id);
+        const existing = await db
+          .select()
+          .from(releases)
+          .where(eq(releases.id, id))
+          .limit(1);
         await db.delete(releases).where(eq(releases.id, id));
+        const downloadUrl = existing[0]?.downloadUrl || '';
+        if (downloadUrl.startsWith(LOCAL_RELEASE_PREFIX)) {
+          const localPath = resolveUploadedReleasePath(downloadUrl);
+          if (localPath && fs.existsSync(localPath)) {
+            try {
+              fs.unlinkSync(localPath);
+            } catch {
+              // Ignore unlink failure
+            }
+          }
+        }
         res.json({ ok: true });
       } catch (error) {
         console.error('Release delete failed:', error);
