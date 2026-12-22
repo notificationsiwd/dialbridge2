@@ -1,0 +1,6 @@
+{
+  "name": "DialBridge",
+  "description": "Control normal SIM calls on your Android phone directly from a web browser through a companion APK and real-time bridge server—no cloud telephony required.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
