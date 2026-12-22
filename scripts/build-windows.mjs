@@ -38,6 +38,8 @@ execFileSync(
     '--external:lightningcss',
     '--external:@vitejs/devtools/config',
     '--define:import.meta.url=__dbImportMetaUrl',
+    '--define:process.env.NODE_ENV="production"',
+    '--define:process.env.COMMERCIAL_MODE="true"',
     "--banner:js=const __dbImportMetaUrl = require('node:url').pathToFileURL(__filename).href;",
   ],
   { stdio: 'inherit' }
